@@ -41,6 +41,14 @@ type Error struct {
 	Context   string // additional context (optional, can be NULL)
 }
 
+type DeparseOpts struct {
+	PrettyPrint       bool
+	IndentSize        int
+	MaxLineLength     int
+	TrailingNewline   bool
+	CommasStartOfLine bool
+}
+
 func (e *Error) Error() string {
 	return e.Message
 }
@@ -122,6 +130,33 @@ func DeparseFromProtobuf(input []byte) (result string, err error) {
 	defer C.free(inputC)
 
 	resultC := C.pg_query_deparse_protobuf_direct_args(inputC, C.uint(len(input)))
+
+	defer C.pg_query_free_deparse_result(resultC)
+
+	if resultC.error != nil {
+		err = newPgQueryError(resultC.error)
+		return
+	}
+
+	result = C.GoString(resultC.query)
+
+	return
+}
+
+// DeparseFromProtobufArgs - Same as DeparseFromProtobuf but with options
+func DeparseFromProtobufArgs(input []byte, opts DeparseOpts) (result string, err error) {
+	optsC := C.PostgresDeparseOpts{
+		pretty_print:         C.bool(opts.PrettyPrint),
+		indent_size:          C.int(opts.IndentSize),
+		max_line_length:      C.int(opts.MaxLineLength),
+		trailing_newline:     C.bool(opts.TrailingNewline),
+		commas_start_of_line: C.bool(opts.CommasStartOfLine),
+	}
+	p := C.PgQueryProtobuf{
+		data: (*C.char)(unsafe.Pointer(&input[0])),
+		len:  C.size_t(len(input)),
+	}
+	resultC := C.pg_query_deparse_protobuf_opts(p, optsC)
 
 	defer C.pg_query_free_deparse_result(resultC)
 

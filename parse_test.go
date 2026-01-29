@@ -12,6 +12,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 	pg_query "github.com/pganalyze/pg_query_go/v6"
 	"github.com/pganalyze/pg_query_go/v6/parser"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/testing/protocmp"
 )
 
@@ -709,5 +710,84 @@ func TestScan(t *testing.T) {
 	}
 	for _, testCase := range parsePlPgSQLTests {
 		smokeTest(testCase.input)
+	}
+}
+
+func TestFormat(t *testing.T) {
+	formatInput := `CREATE TABLE cars (brand VARCHAR(255),model VARCHAR(255),year INT); `
+	formatTests := []struct {
+		name     string
+		input    string
+		args     parser.DeparseOpts
+		expected string
+	}{
+		{
+			name:     "no opts",
+			input:    formatInput,
+			args:     parser.DeparseOpts{},
+			expected: "CREATE TABLE cars (brand varchar(255), model varchar(255), year int)",
+		},
+		{
+			name:  "just pretty print",
+			input: formatInput,
+			args:  parser.DeparseOpts{PrettyPrint: true},
+			expected: `CREATE TABLE cars (
+    brand varchar(255),
+    model varchar(255),
+    year int
+)`,
+		},
+		{
+			name:  "intent size 2",
+			input: formatInput,
+			args:  parser.DeparseOpts{PrettyPrint: true, IndentSize: 2},
+			expected: `CREATE TABLE cars (
+  brand varchar(255),
+  model varchar(255),
+  year int
+)`,
+		},
+		{
+			name:  "trailing newline",
+			input: formatInput,
+			args:  parser.DeparseOpts{PrettyPrint: true, TrailingNewline: true},
+			expected: `CREATE TABLE cars (
+    brand varchar(255),
+    model varchar(255),
+    year int
+)
+`,
+		},
+		{
+			name:  "commas start of line",
+			input: formatInput,
+			args:  parser.DeparseOpts{PrettyPrint: true, CommasStartOfLine: true},
+			expected: `CREATE TABLE cars (
+    brand varchar(255)
+    , model varchar(255)
+    , year int
+)`,
+		},
+	}
+	for _, test := range formatTests {
+		t.Run(test.name, func(t *testing.T) {
+			parsed, err := pg_query.Parse(test.input)
+			if err != nil {
+				t.Errorf("Parse encountered an error %s", err)
+			}
+
+			protobufTree, err := proto.Marshal(parsed)
+			if err != nil {
+				t.Errorf("Marshall encountered an error %s", err)
+			}
+
+			actual, err := parser.DeparseFromProtobufArgs(protobufTree, test.args)
+
+			if err != nil {
+				t.Errorf("DeparseFromProtobufArgs(%s)\nerror %s\n\n", test.input, err)
+			} else if actual != test.expected {
+				t.Errorf("DeparseFromProtobufArgs(%s)\nexpected %s\nactual %s\n\n", test.input, test.expected, actual)
+			}
+		})
 	}
 }
